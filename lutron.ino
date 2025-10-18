@@ -1,14 +1,13 @@
-// The file secrets.h should contain the following with the appropriate substitutions...
-// #define WIFI_SSID "YOUR_SSID"
-// #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-// #define REPEATER_USERNAME "YOUR_REPEATER_USERNAME"
-// #define REPEATER_PASSWORD "YOUR_REPEATER_PASSWORD"
-// #define REPEATER_IP "YOUR_REPEATER_IP"
-// #define REPEATER_PORT 23
-#include <WiFi.h>
+#include <SPI.h>
+#include <Ethernet.h>
+// #include <WiFi.h>
 #include "secrets.h"
 
-WiFiClient client;
+byte MAC[] = { 0x02, 0xA4, 0xB3, 0x10, 0x22, 0x38 };
+const unsigned long ETHERNET_TIMEOUT = 30 * 1000;
+
+EthernetClient client;
+// WiFiClient client;
 
 struct Button {
   int integrationId; // Lutron integration ID
@@ -32,10 +31,10 @@ SwitchControl switchControls[] = {
   {33, "Door (Right)", {57, 10, "Hall 1 Pendant"}, false},
   {35, "Stairs (Left)", {34, 1, "Landing Sconce and Hall 2 Pendant"}, false},
   {37, "Stairs (Right)", {57, 10, "Hall 1 Pendant"}, false},
-  {39, "Hall (Left)", {57, 10, "Hall 1 Pendant"}, false},
-  {41, "Hall (Right)",  {58, 1, "Kitchen"}, false},
-  {43, "Dining Room (Left)", {60, 2, "Dining Room Sconces and Chandelier"}, false},
-  {45, "Dining Room (Right)", {60, 2, "Dining Room Sconces and Chandelier"}, false},
+  {39, "Dining Room (Left)", {60, 2, "Dining Room Sconces and Chandelier"}, false},
+  {41, "Dining Room (Right)", {60, 2, "Dining Room Sconces and Chandelier"}, false},
+  {43, "Hall (Left)", {57, 10, "Hall 1 Pendant"}, false},
+  {45, "Hall (Right)",  {58, 1, "Kitchen"}, false},
   {47, "Kitchen (Left)", {58, 1, "Kitchen"}, false},
   {49, "Kitchen (Middle Left)", {58, 1, "Kitchen"}, false},
   {51, "Kitchen (Middle Right)", {58, 1, "Kitchen"}, false},
@@ -53,8 +52,8 @@ unsigned long lastDebounceTime = 0;
 
 void setup() {
   Serial.begin(115200);
-  // while (!Serial); // Wait for native USB port to connect
-  while(!connectWiFi() || !connectToRadioRA2()) {
+  //  while(!connectWiFi() || !connectToRadioRA2()) {
+  while(!connectEthernet() || !connectToRadioRA2()) {
     serialPrintln("Retrying connection...");
     delay(RETRY_DELAY);
   }; // do nothing endlessly
@@ -63,6 +62,8 @@ void setup() {
 }
 
 void loop() {
+  Ethernet.maintain();  
+
   unsigned long currentTime = millis();
   if (currentTime - lastDebounceTime >= SWITCH_STATE_CHECK_DELAY) {
     lastDebounceTime = currentTime;
@@ -86,27 +87,48 @@ void serialPrintln(const String& message) {
   }
 }
 
-bool connectWiFi() {
-  if (WiFi.status() == WL_NO_MODULE) {
-    serialPrintln("Communication with WiFi module failed!");
-    return false;
-  }
+bool connectEthernet() {
+  Ethernet.init(10); // CS for Ethernet Shield 2
+  serialPrint("Bringing up Ethernet (DHCP)...");
+  unsigned long start = millis();
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  serialPrint("Connecting to WiFi...");
-  unsigned long wifiStartTime = millis();
-  
-  while (WiFi.status() != WL_CONNECTED) {
-    if (millis() - wifiStartTime >= WIFI_TIMEOUT) {
-      serialPrintln("\nTimeout while connecting to WiFi.");
+  int dhcp = Ethernet.begin(MAC); // 1 on success
+  while (dhcp == 0) {
+    if (millis() - start >= ETHERNET_TIMEOUT) {
+      serialPrintln("\nTimeout while acquiring DHCP lease.");
       return false;
     }
-    delay(500);
+    delay(250);
+    dhcp = Ethernet.begin(MAC);
     serialPrint(".");
   }
-  serialPrintln("\nConnected to WiFi.");
+  delay(300);
+  serialPrint("\nEthernet up: ");
+  Serial.println(Ethernet.localIP());
   return true;
 }
+
+// bool connectWiFi() {
+//   if (WiFi.status() == WL_NO_MODULE) {
+//     serialPrintln("Communication with WiFi module failed!");
+//     return false;
+//   }
+
+//   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+//   serialPrint("Connecting to WiFi...");
+//   unsigned long wifiStartTime = millis();
+  
+//   while (WiFi.status() != WL_CONNECTED) {
+//     if (millis() - wifiStartTime >= WIFI_TIMEOUT) {
+//       serialPrintln("\nTimeout while connecting to WiFi.");
+//       return false;
+//     }
+//     delay(500);
+//     serialPrint(".");
+//   }
+//   serialPrintln("\nConnected to WiFi.");
+//   return true;
+// }
 
 bool waitForPrompt(const char* prompt) {
   String response = "";
@@ -145,7 +167,7 @@ void initializeSwitchState() {
 bool connectToRadioRA2() {
   serialPrintln("Connecting to Lutron RadioRA2 Main Repeater...");
   if (!client.connect(REPEATER_IP, REPEATER_PORT)) {
-    serialPrintln("Connection to Lutron RadioRA2 Main Repeater failed.");
+    serialPrintln("Connection to Lutron RadioRA 2 Main Repeater failed.");
     return false;
   }
 
@@ -167,7 +189,7 @@ bool connectToRadioRA2() {
     serialPrintln("Failed to login.");
     return false;
   }
-  serialPrintln("Connected to Lutron RadioRA2 Main Repeater.");
+  serialPrintln("Connected to Lutron RadioRA 2 Main Repeater.");
   return true;
 }
 
@@ -181,10 +203,10 @@ void reconnectIfNeeded() {
     if (lastReconnectAttempt == 0 || (currentTime - lastReconnectAttempt >= RECONNECT_AFTER)) {
       lastReconnectAttempt = currentTime;  // Update the last attempt time
       client.stop();
-      serialPrintln("Lost connection. Attempting to reconnect to Lutron RadioRA2 Main Repeater...");
+      serialPrintln("Lost connection. Attempting to reconnect to Lutron RadioRA 2 Main Repeater...");
 
       if (connectToRadioRA2()) {
-        serialPrintln("Reconnected to Lutron RadioRA2 Main Repeater.");
+        serialPrintln("Reconnected to Lutron RadioRA 2 Main Repeater.");
         lastReconnectAttempt = 0;  // Reset last attempt time after a successful connection
       } else {
         serialPrintln("Reconnect attempt failed.");
@@ -215,4 +237,3 @@ void handleSwitchStateChanges() {
     }
   }
 }
-
