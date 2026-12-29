@@ -2,7 +2,7 @@
 
 An Arduino sketch that lets ordinary wall switches trigger scenes on a Lutron RadioRA 2 system.
 
-The board watches 16 switches. When one is flipped in either direction, the sketch logs in to the RadioRA 2 Main Repeater over Telnet and "presses" the matching keypad button.
+The board watches 16 switches. When one is flipped in either direction, the sketch "presses" the matching keypad button through a Telnet connection to the RadioRA 2 Main Repeater.
 
 ## Hardware
 
@@ -28,25 +28,21 @@ git clone https://github.com/nstuyvesant/arduino.git lutron
 Create a `secrets.h` file next to `lutron.ino`. Git ignores this file, so keep logins there and nowhere else.
 
 ```cpp
-#define WIFI_SSID "your-network"
-#define WIFI_PASSWORD "your-wifi-password"
 #define REPEATER_USERNAME "your-repeater-username"
 #define REPEATER_PASSWORD "your-repeater-password"
 #define REPEATER_IP "192.0.2.10"
 #define REPEATER_PORT 23
 ```
 
-The WiFi values are only needed if you switch back to the commented-out WiFi code.
-
 ### Switches
 
 Each entry in `switchControls` in `lutron.ino` maps one switch to one button:
 
 ```cpp
-{23, "Office", {57, 4, "Sconces and Sideboard Lamps"}, false},
+{23, "Office", {57, 4, "Sconces and Sideboard Lamps"}},
 ```
 
-In order, the values are the Arduino pin, the switch name, the Lutron integration ID, the button number, the scene name, and the starting state (updated at startup). The names only appear in the serial log.
+In order, the values are the Arduino pin, the switch name, the Lutron integration ID, the button number, and the scene name. The names only appear in the serial log.
 
 ## Building
 
@@ -55,7 +51,7 @@ The sketch compiles with either Arduino package for the Giga R1:
 | Package | Notes |
 | --- | --- |
 | Arduino Mbed OS Giga Boards | Uses the standard Ethernet library. The compiler is Intel-only, so Apple Silicon Macs need Rosetta. |
-| Arduino Zephyr Boards | Compiles natively on Apple Silicon. Needs a patched Ethernet library (see below). **Not yet tested on the board.** |
+| Arduino Zephyr Boards | Compiles natively on Apple Silicon. Needs a patched Ethernet library (see below). Tested on the board. |
 
 ### Patching Ethernet for Zephyr
 
@@ -80,8 +76,10 @@ The first Zephyr upload also installs Zephyr's loader, replacing the program alr
 
 Open the Serial Monitor at 115200 baud to see connection progress and switch activity.
 
-- **Startup:** the sketch retries every 30 seconds until it has a network address and has logged in to the repeater.
-- **Lost connection:** it tries to reconnect once, and restarts the board if that fails. Switches flipped while it's disconnected may be ignored.
+- **Startup:** the sketch keeps trying until it has a network address and has logged in to the repeater.
+- **Lost connection:** if the repeater doesn't answer within 3 seconds, the sketch reconnects. When things are quiet, it checks the connection every 30 seconds.
+- **Flips while disconnected:** these are sent after reconnecting, unless more than 10 seconds have passed.
+- **Long outage:** the board restarts after 10 minutes without a connection.
 
 ## License
 
